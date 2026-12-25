@@ -1,4 +1,5 @@
 // An error we throw on purpose, with a status code the frontend can understand.
+// Used to handle errors in a consistent way across the application
 export class AppError extends Error {
   statusCode: number;
   code?: string;
