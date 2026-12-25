@@ -37,7 +37,7 @@ export function NotificationBell() {
   const dispatch = useAppDispatch();
   const { items, unreadCount } = useAppSelector((state) => state.notifications);
   const [open, setOpen] = useState(false);
-  const bellRef = useRef<HTMLButtonElement>(null);
+  const bellRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -71,9 +71,8 @@ export function NotificationBell() {
   }
 
   return (
-    <div className="relative">
+    <div className="relative" ref={bellRef}>
       <button
-        ref={bellRef}
         aria-label="Notifications"
         onClick={() => setOpen(!open)}
         className="relative flex h-10 w-10 items-center justify-center rounded-md border bg-card hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
