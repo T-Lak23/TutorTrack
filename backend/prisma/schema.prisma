@@ -1,0 +1,244 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "cjs"
+  importFileExtension = ""
+}
+
+datasource db {
+  provider = "postgresql"
+  // url      = env("DATABASE_URL")
+}
+
+enum Role {
+  TEACHER
+  STUDENT
+  PARENT
+}
+
+// INVITED  = account created by the teacher, password not set yet
+// ACTIVE   = can log in
+// INACTIVE = blocked (teacher paused or removed the student)
+enum UserStatus {
+  INVITED
+  ACTIVE
+  INACTIVE
+}
+
+enum TokenPurpose {
+  EMAIL_VERIFY
+  SET_PASSWORD
+  PARENT_INVITE
+  PASSWORD_RESET
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  LATE
+}
+
+enum NoticeType {
+  HOLIDAY
+  CLASS_CANCELLED
+  GENERAL
+}
+
+enum NotificationType {
+  ATTENDANCE
+  HOMEWORK
+  NOTICE
+  SYSTEM
+}
+
+// One Tuition = one teacher's institute = one "tenant"
+model Tuition {
+  id        String   @id @default(cuid())
+  name      String
+  createdAt DateTime @default(now())
+
+  users        User[]
+  batches      Batch[]
+  homework     Homework[]
+  notices      Notice[]
+  attendance   Attendance[]
+  parentLinks  ParentStudent[]
+}
+
+model User {
+  id            String     @id @default(cuid())
+  email         String     @unique
+  name          String
+  passwordHash  String?
+  googleId      String?    @unique
+  role          Role
+  status        UserStatus @default(INVITED)
+  emailVerified Boolean    @default(false)
+  avatarKey     String?
+  // Teachers and students belong to one tuition. Parents have no tuition of their own.
+  tuitionId     String?
+  tuition       Tuition?   @relation(fields: [tuitionId], references: [id], onDelete: Cascade)
+  createdAt     DateTime   @default(now())
+
+  refreshTokens      RefreshToken[]
+  verificationTokens VerificationToken[]
+  notifications      Notification[]
+  noticeRecipients   NoticeRecipient[]
+  batchLinks         BatchStudent[]
+  attendance         Attendance[]
+  // rows where this user is the PARENT (their children)
+  asParent           ParentStudent[]     @relation("ParentSide")
+  // rows where this user is the STUDENT (their parents)
+  asStudent          ParentStudent[]     @relation("StudentSide")
+
+  @@index([tuitionId, role])
+}
+
+model ParentStudent {
+  id        String   @id @default(cuid())
+  tuitionId String
+  tuition   Tuition  @relation(fields: [tuitionId], references: [id], onDelete: Cascade)
+  studentId String
+  student   User     @relation("StudentSide", fields: [studentId], references: [id], onDelete: Cascade)
+  parentId  String
+  parent    User     @relation("ParentSide", fields: [parentId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([studentId, parentId])
+  @@index([parentId])
+}
+
+model Batch {
+  id        String   @id @default(cuid())
+  tuitionId String
+  tuition   Tuition  @relation(fields: [tuitionId], references: [id], onDelete: Cascade)
+  name      String
+  subject   String?
+  startTime String   // "17:00"
+  days      String[] // ["MON", "WED", "FRI"]
+  createdAt DateTime @default(now())
+
+  students   BatchStudent[]
+  attendance Attendance[]
+  homework   Homework[]
+
+  @@index([tuitionId])
+}
+
+model BatchStudent {
+  id        String @id @default(cuid())
+  batchId   String
+  batch     Batch  @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  studentId String
+  student   User   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([batchId, studentId])
+  @@index([studentId])
+}
+
+model Attendance {
+  id        String           @id @default(cuid())
+  tuitionId String
+  tuition   Tuition          @relation(fields: [tuitionId], references: [id], onDelete: Cascade)
+  batchId   String
+  batch     Batch            @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  studentId String
+  student   User             @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  date      DateTime         @db.Date
+  status    AttendanceStatus
+  createdAt DateTime         @default(now())
+
+  // One row per student, per batch, per day
+  @@unique([batchId, studentId, date])
+  @@index([tuitionId, date])
+  @@index([studentId, date])
+}
+
+model Homework {
+  id          String   @id @default(cuid())
+  tuitionId   String
+  tuition     Tuition  @relation(fields: [tuitionId], references: [id], onDelete: Cascade)
+  batchId     String
+  batch       Batch    @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  title       String
+  description String?
+  dueDate     DateTime @db.Date
+  fileKey     String?
+  createdAt   DateTime @default(now())
+
+  @@index([batchId, dueDate])
+  @@index([tuitionId])
+}
+
+model Notice {
+  id            String     @id @default(cuid())
+  tuitionId     String
+  tuition       Tuition    @relation(fields: [tuitionId], references: [id], onDelete: Cascade)
+  type          NoticeType
+  title         String
+  message       String
+  date          DateTime?  @db.Date
+  // true  = shown to every student and parent of the tuition
+  // false = shown only to the people listed in NoticeRecipient
+  forEveryone   Boolean    @default(true)
+  // A readable text for the teacher, like "Parents of Class 10 Maths"
+  audienceLabel String     @default("Everyone")
+  createdAt     DateTime   @default(now())
+
+  recipients NoticeRecipient[]
+
+  @@index([tuitionId, createdAt])
+}
+
+// Who a targeted notice was sent to
+model NoticeRecipient {
+  id       String @id @default(cuid())
+  noticeId String
+  notice   Notice @relation(fields: [noticeId], references: [id], onDelete: Cascade)
+  userId   String
+  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([noticeId, userId])
+  @@index([userId])
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      NotificationType
+  title     String
+  message   String
+  read      Boolean          @default(false)
+  createdAt DateTime         @default(now())
+
+  @@index([userId, createdAt])
+}
+
+model RefreshToken {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash  String    @unique
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  lastUsedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model VerificationToken {
+  id        String       @id @default(cuid())
+  userId    String
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String       @unique
+  purpose   TokenPurpose
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime     @default(now())
+
+  @@index([userId, purpose])
+  @@index([expiresAt])
+}
